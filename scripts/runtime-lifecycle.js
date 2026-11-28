@@ -20,9 +20,9 @@ export function createRegionLifecycleService() {
 
     authorityRecoveryTimer: null,
 
-    /** Ignores disabled or hidden Region behaviors even if an older flag was never updated. */
+    /** Respects core Region activity, including hidden attached Tokens, before stored runtime flags. */
     isRuntimeBehaviorActive(region) {
-      if (region?.hidden) return false;
+      if (region?.active === false || region?.hidden) return false;
       if (!region?.behaviors) return true;
 
       const behaviors = Array.from(region.behaviors.contents ?? region.behaviors);
@@ -32,7 +32,7 @@ export function createRegionLifecycleService() {
         const belongsToModule = behavior?.name === "PF2e Zone Runtime"
           || (source.includes("pf2e-zone-automation") && source.includes("handleRegionEvent"));
 
-        return belongsToModule && !behavior.disabled;
+        return belongsToModule && !behavior.disabled && behavior.active !== false;
       });
     },
 

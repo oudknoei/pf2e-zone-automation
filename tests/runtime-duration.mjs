@@ -902,6 +902,45 @@ test("disabling a behavior persists deactivation, removes owned effects, and sil
   });
 });
 
+for (const inactiveState of ["region", "behavior"]) {
+  test(`Foundry 14.371 inactive ${inactiveState} suppresses an unhidden zone and cleans its effects`, async () => {
+    await withFiniteZoneFixture(async ({ region, sourceActor, sourceToken }) => {
+      const item = {
+        id: "inactive-owned",
+        parent: sourceActor,
+        async delete() {
+          sourceActor.items.delete(this.id);
+        }
+      };
+
+      sourceActor.items = new Map([[item.id, item]]);
+      region.getFlag().state.applied = {
+        owned: { actorUuid: sourceActor.uuid, itemId: item.id, removal: "zone-end" }
+      };
+      region.hidden = false;
+      if (inactiveState === "region") {
+        sourceToken.hidden = true;
+        region.active = false;
+      } else region.behaviors[0].active = false;
+
+      assert.equal(runtime.isOperational(region), false, "Unhidden Regions can be inactive in 14.371");
+      await runtime.reconcileDisabledZones();
+      assert.equal(region.getFlag().state.deactivated, true);
+      assert.equal(sourceActor.items.size, 0);
+
+      await runtime.activateRegion(region);
+      assert.equal(region.getFlag().state.deactivated, true, "An inactive zone cannot reactivate");
+
+      sourceToken.hidden = false;
+      region.active = true;
+      region.behaviors[0].active = true;
+      region.getFlag().state.activationProcessed = true;
+      await runtime.activateRegion(region);
+      assert.equal(runtime.isOperational(region), true, "Unhiding restores ordinary activation");
+    });
+  });
+}
+
 test("a source turn later in the round remains the finite-zone expiration point", async () => {
   await withFiniteZoneFixture(async ({ scene, region, combat, sourceCombatant, otherCombatant }) => {
     combat.turns = [otherCombatant, sourceCombatant];
