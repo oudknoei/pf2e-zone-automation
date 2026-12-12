@@ -15,6 +15,7 @@ import { registerSessionNotesSettings, registerSessionNotesSettingsUI } from "./
 import { registerSessionNotesChat, refreshSessionNotesChat } from "./session-notes-chat.js";
 import { promptAdvanceSessionTime, registerSessionClockHooks } from "./session-notes-clock.js";
 import { recognizeSpell, registerRecognizeSpellChat } from "./recognize-spell.js";
+import { registerChampionReactionReminders } from "./champion-reaction-reminders.js";
 
 const MODULE_ID = "pf2e-zone-automation";
 const SHARED_IMMUNITIES_SETTING = "sharedImmunities";
@@ -97,6 +98,7 @@ Hooks.once("ready", () => {
   if (game.system.id !== "pf2e") return;
 
   registerHeroPointReminders();
+  registerChampionReactionReminders();
   registerSessionNotesHooks();
   registerSessionClockHooks();
   refreshSessionNotesChat();

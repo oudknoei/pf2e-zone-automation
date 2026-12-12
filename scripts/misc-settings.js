@@ -1,3 +1,5 @@
+import { CHAMPION_REMINDERS_SETTING } from "./champion-reaction-reminders.js";
+
 const MODULE_ID = "pf2e-zone-automation";
 const ABP_SPELL_ATTACKS_SETTING = "abpSpellAttacks";
 
@@ -11,6 +13,15 @@ export function registerMiscSettings() {
     type: Boolean,
     default: false,
     requiresReload: true
+  });
+
+  game.settings.register(MODULE_ID, CHAMPION_REMINDERS_SETTING, {
+    name: "Champion reaction reminders",
+    hint: "Whisper players when a PF2e roll or condition may trigger their Champion’s reaction. Uses the Champion’s active aura.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false
   });
 
   Hooks.on("renderSettingsConfig", addMiscSettingsHeading);

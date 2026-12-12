@@ -14,6 +14,7 @@ PF2e Zone Automation creates Foundry VTT Regions for Pathfinder Second Edition s
 - Create, dismiss, and manage zones as a player who owns the selected source Actor while a GM is online. No world macros are required.
 - Use **Set Hero Points** to give, spend, or set points and create personal reminders. Players manage only characters they own; GMs manage all player characters.
 - Optionally extend Automatic Bonus Progression's attack potency to spell attack rolls through a miscellaneous module setting.
+- Optionally whisper players when a detected event may trigger their Champion's reaction.
 - Equip homebrew **Spell Potency Rings (+1, +2, +3)** from the supplied Equipment compendium for item bonuses to spell attack rolls, without investment.
 - Keep GM-only Session Notes in editable Journals, add Quick Notes with portrait-based name insertion, and copy notes with a built-in read-aloud recap prompt.
 
@@ -67,6 +68,10 @@ The iterative design and live verification checklist are in [Session Notes](docs
 Under **Settings → Configure Settings → PF2e Zone Automation → Miscellaneous**, the GM can enable **Apply ABP attack potency to spell attacks**. This optional house rule is off by default and requires the PF2e system's Automatic Bonus Progression variant to be enabled (either mode). Reload the world after changing the setting.
 
 Characters receive a potency bonus to spell attack rolls of **+1 at level 2**, **+2 at level 10**, and **+3 at level 16**. The bonus follows character level automatically, uses normal potency stacking, and respects a character's **Disable ABP** flag. It does not increase spell DCs, spell damage, weapon attacks, or impulse attack rolls, and does not apply to NPCs. Disabling ABP or this option removes the bonus after actor preparation; no permanent Effect Items are added to characters.
+
+Enable **Champion reaction reminders** in the same settings section. The active GM's client checks the native Champion's Aura on the rendered scene and whispers the assigned player, or the active player owners when there is no assignment. The option is off by default and takes effect without reloading.
+
+Reminders cover the seven standard remastered Champion reactions. They use targeted damage rolls as an early prompt before damage is applied. Liberating Step also responds to successful targeted Grapple checks and Grabbed or Restrained conditions that record their origin. Untargeted rolls, manual HP edits, and conditions without a recorded enemy source need table adjudication. Players decide whether a reaction is still available and resolve it normally.
 
 ### Spell Potency Rings
 
