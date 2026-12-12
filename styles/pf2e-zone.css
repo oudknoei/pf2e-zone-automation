@@ -1225,3 +1225,122 @@ body.theme-dark .application:not(.theme-light) .pza-session-notes,
 .pza-recognize-spell .pza-spell-critical {
   font-weight: bold;
 }
+
+.pza-recall-knowledge {
+  font-variant-numeric: tabular-nums;
+}
+
+.pza-recall-knowledge :is(.pza-rk-heading, .pza-rk-fortune, .pza-rk-target) {
+  margin: 0 0 5px;
+  line-height: 1.3;
+}
+
+.pza-recall-knowledge .pza-rk-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 6px;
+}
+
+.pza-recall-knowledge .pza-rk-fortune {
+  font-size: 11px;
+}
+
+.pza-recall-knowledge .pza-rk-target {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+
+.pza-recall-knowledge table {
+  width: 100%;
+  margin: 0 0 7px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.pza-recall-knowledge table caption {
+  padding: 0 0 2px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pza-recall-knowledge table :is(thead, tbody) :is(th, td) {
+  padding: 3px 1px;
+  text-align: center;
+  vertical-align: middle;
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.pza-recall-knowledge table tr > th:first-child {
+  padding-left: 4px;
+  padding-right: 3px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.pza-recall-knowledge .pza-rk-identification thead th:nth-child(2) { width: 10%; }
+.pza-recall-knowledge .pza-rk-identification thead th:nth-child(3) { width: 12%; }
+.pza-recall-knowledge .pza-rk-identification thead th:nth-child(n+4) { width: 12.5%; }
+.pza-recall-knowledge .pza-rk-totals thead th:nth-child(n+2) { width: 16%; }
+.pza-recall-knowledge .pza-rk-lore-dcs thead th:nth-child(n+2) { width: 11.5%; }
+
+.pza-recall-knowledge .pza-rk-attempt {
+  display: block;
+  font-weight: 400;
+}
+
+.pza-recall-knowledge sup {
+  margin-left: 1px;
+}
+
+.pza-recall-knowledge .pza-rk-rank {
+  display: inline-block;
+  min-width: 15px;
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: #51433c;
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.pza-recall-knowledge .pza-rk-rank-1 { background: #254778; }
+.pza-recall-knowledge .pza-rk-rank-2 { background: #583571; }
+.pza-recall-knowledge .pza-rk-rank-3 { background: #71431b; }
+.pza-recall-knowledge .pza-rk-rank-4 { background: #732828; }
+
+.pza-recall-knowledge .pza-rk-outcome-0 { color: light-dark(#971519, #ffa1a1); font-weight: 700; }
+.pza-recall-knowledge .pza-rk-outcome-1 { color: light-dark(#853a0a, #ffbf83); }
+.pza-recall-knowledge .pza-rk-outcome-2 { color: light-dark(#194683, #9dcaff); }
+.pza-recall-knowledge .pza-rk-outcome-3 { color: light-dark(#1b5c35, #9de6b0); font-weight: 700; }
+
+.pza-recall-knowledge table tr.pza-rk-breakdown > td {
+  padding: 0 3px 4px;
+  text-align: left;
+  white-space: normal;
+}
+
+.pza-recall-knowledge .pza-rk-modifiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 3px;
+  font-size: 10px;
+}
+
+.pza-recall-knowledge .pza-rk-modifiers > span {
+  padding: 1px 3px;
+  border-radius: 2px;
+  background: light-dark(#00000012, #ffffff1c);
+  overflow-wrap: anywhere;
+}
+
+.pza-recall-knowledge [data-fortune-controls] button {
+  min-height: 24px;
+  padding: 2px 5px;
+  font-size: 11px;
+  line-height: 1.2;
+}

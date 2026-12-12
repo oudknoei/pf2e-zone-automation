@@ -15,16 +15,18 @@ const RARITY_STEPS = { common: 2, uncommon: 3, rare: 4, unique: 5 };
 const DC_ADJUSTMENTS = [-5, -2, 0, 2, 5, 10];
 const OUTCOMES = ["criticalFailure", "failure", "success", "criticalSuccess"];
 const OUTCOME_LABELS = ["Critical Failure", "Failure", "Success", "Critical Success"];
+const OUTCOME_SHORT = ["CrFail", "Fail", "Suc", "CrSuc"];
 const RANKS = ["Untrained", "Trained", "Expert", "Master", "Legendary"];
 const FORTUNE_EFFECTS = {
   oKxsDz4g7MMAfIob: { label: "Scholarly Recollection", trained: true },
   "0TB7pLXBiVPMB08U": { label: "Loremaster's Etude", trained: false }
 };
+const rollsInProgress = new Set();
 
 /** Resolves official spell effects by compendium identity, including legacy copies with only a name. */
 function getFortuneEffect(item) {
   const source = item.sourceId ?? item.flags?.core?.sourceId ?? item._stats?.compendiumSource;
-  const name = item.name?.replace(/^(Spell )?Effect: /i, "").replaceAll("’", "'");
+  const name = item.name?.replace(/^(Spell )?Effect: /i, "").replaceAll("\u2019", "'");
   return FORTUNE_EFFECTS[source?.split(".").at(-1)]
     ?? Object.values(FORTUNE_EFFECTS).find(({ label }) => label === name);
 }
@@ -112,28 +114,35 @@ function outcome(actor, row, die, dc) {
     const fixed = OUTCOMES.indexOf(amount);
     return { degree: fixed >= 0 ? fixed : clamp(natural + amount), label };
   }).reduce((best, result) => !best || result.degree >= best.degree ? result : best, null);
-  const original = OUTCOME_LABELS[natural];
-  return modified && modified.degree !== natural
-    ? `<s>${original}</s> <span title="${escapeHtml(modified.label)}">${OUTCOME_LABELS[modified.degree]}</span>`
-    : original;
+  const result = modified?.degree ?? natural;
+  const label = OUTCOME_LABELS[result];
+  const title = result === natural ? label : `${label} (was ${OUTCOME_LABELS[natural]}: ${modified.label})`;
+  return `<span class="pza-rk-outcome pza-rk-outcome-${result}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${OUTCOME_SHORT[result]}</span>`;
 }
 
 /** Lists applied modifiers with optional detail and gives each row its shared normal or fortune die. */
 function skillTable(actor, title, rows, dice, breakdown, dcs = []) {
   if (!rows.length) return "";
-  const headings = dcs.map((dc, i) => `<th>#${i + 1} ${dc == null ? "—" : `DC ${dc}`}</th>`).join("");
+  const identification = dcs.length > 0;
+  const columns = identification ? 3 + dcs.length : 4;
+  const headings = dcs.map((dc, i) => `<th scope="col"><span class="pza-rk-attempt">${i + 1}${["st", "nd", "rd"][i] ?? "th"}</span>${dc ?? "-"}</th>`).join("");
   const body = rows.map((row) => {
     const die = row.fortune.length ? Math.max(...dice) : dice[0];
-    const fortune = row.fortune.length ? ` <small title="${escapeHtml(row.fortune.map(({ label }) => label).join(", "))}">Fortune</small>` : "";
+    const fortune = row.fortune.length ? `<sup title="${escapeHtml(row.fortune.map(({ label }) => label).join(", "))}">*</sup>` : "";
     const details = row.modifiers.filter(({ type }) => breakdown === "all"
       || (breakdown === "extra" && !["ability", "proficiency"].includes(type)))
-      .map(({ label, signedValue }) => `${escapeHtml(label)} ${escapeHtml(signedValue)}`).join(", ");
+      .map(({ label, signedValue }) => `<span>${escapeHtml(label)} ${escapeHtml(signedValue)}</span>`).join("");
     const cells = dcs.map((dc) => `<td>${dc == null ? "—" : outcome(actor, row, die, dc)}</td>`).join("");
-    return `<tr><th scope="row">${escapeHtml(row.label)}${fortune}</th><td>${RANKS[row.rank]}</td>
-      <td>${row.modifier >= 0 ? "+" : ""}${row.modifier}</td><td>${die + row.modifier}</td>${cells}</tr>
-      ${details ? `<tr><td colspan="${4 + dcs.length}"><small>${details}</small></td></tr>` : ""}`;
+    const modifier = `${row.modifier >= 0 ? "+" : ""}${row.modifier}`;
+    const rank = RANKS[row.rank] ?? RANKS[0];
+    return `<tr class="pza-rk-skill"><th scope="row">${escapeHtml(row.label)}</th>
+      <td><span class="pza-rk-rank pza-rk-rank-${row.rank}" title="${rank}" aria-label="${rank}">${rank[0]}</span></td>
+      ${identification ? "" : `<td>${modifier}</td>`}<td><strong title="d20 ${die}, modifier ${modifier}">${die + row.modifier}</strong>${fortune}</td>${cells}</tr>
+      ${details ? `<tr class="pza-rk-breakdown"><td colspan="${columns}"><div class="pza-rk-modifiers">${details}</div></td></tr>` : ""}`;
   }).join("");
-  return `<table><caption>${title}</caption><thead><tr><th>Skill</th><th>Rank</th><th>Mod</th><th>Total</th>${headings}</tr></thead><tbody>${body}</tbody></table>`;
+  return `<table class="${identification ? "pza-rk-identification" : "pza-rk-totals"}">
+    ${title ? `<caption>${title}</caption>` : ""}<thead><tr><th scope="col">Skill</th><th scope="col" title="Proficiency">Prof</th>
+    ${identification ? "" : '<th scope="col">Mod</th>'}<th scope="col">Total</th>${headings}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 /** Shows situational Recall Knowledge modifiers that were inapplicable across the displayed skills. */
@@ -151,13 +160,15 @@ function targetReport(actor, group, dice, breakdown) {
   const { target, primary, checks, standardDcs, specificDcs, unspecificDcs } = group;
   /** Marks attempts beyond the end of the DC progression with a dash. */
   const loreDcs = (label, dcs) => `<tr><th scope="row">${label}</th>${dcs.map((dc) => `<td>${dc ?? "—"}</td>`).join("")}</tr>`;
-  return `<h4>vs. ${escapeHtml(target.name)}</h4>
-    ${skillTable(actor, "Identification skills", primary, dice, breakdown, standardDcs)}
-    <table><caption>Lore DCs by attempt</caption><tbody>${loreDcs("Unspecific", unspecificDcs)}${loreDcs("Specific", specificDcs)}</tbody></table>
+  const attempts = ["1st", "2nd", "3rd", "4th", "5th", "6th"].map((label) => `<th scope="col">${label}</th>`).join("");
+  return `<p class="pza-rk-target">vs. <strong>${escapeHtml(target.name)}</strong></p>
+    ${skillTable(actor, "", primary, dice, breakdown, standardDcs)}
+    <table class="pza-rk-lore-dcs"><caption>Lore DCs</caption><thead><tr><th scope="col">Lore</th>${attempts}</tr></thead>
+    <tbody>${loreDcs("Unspecific", unspecificDcs)}${loreDcs("Specific", specificDcs)}</tbody></table>
     ${skillTable(actor, "Lore skills", checks, dice, breakdown)}${potentialModifiers([...primary, ...checks])}`;
 }
 
-/** Gives only the GM a way to spend the selected fortune effect after choosing the applicable row. */
+/** Preserves the GM spend controls on older cards saved before the macro started spending both effects automatically. */
 export function registerRecallKnowledgeChat() {
   Hooks.on("renderChatMessageHTML", (message, html) => {
     if (!game.user.isGM) return;
@@ -205,7 +216,17 @@ export async function doIKnowSomething() {
   }
   const whisper = ChatMessage.getWhisperRecipients("GM").map((user) => user.id);
   if (!whisper.length) return;
+  if (rollsInProgress.has(actor.uuid)) return;
+  rollsInProgress.add(actor.uuid);
+  try {
+    return await rollRecallKnowledge(actor, token, whisper);
+  } finally {
+    rollsInProgress.delete(actor.uuid);
+  }
+}
 
+/** Rolls the candidate checks and spends one active fortune effect after the GM card posts. */
+async function rollRecallKnowledge(actor, token, whisper) {
   const effects = activeFortuneEffects(actor);
   const feats = new Map(actor.itemTypes.feat.map((item) => [item.slug, item]));
   const lore = Object.values(actor.skills).filter((skill) => skill.lore).map((skill) => skill.slug);
@@ -214,8 +235,14 @@ export async function doIKnowSomething() {
   const general = groups.length ? [] : [...SKILLS, ...lore].filter((slug) => actor.skills[slug])
     .map((slug) => prepareCheck(actor, slug, null, effects));
   const rows = [...general, ...groups.flatMap(({ primary, checks }) => [...primary, ...checks])];
-  const available = new Map(rows.flatMap((row) => row.fortune).map((effect) => [effect.id, effect]));
-  const roll = await new Roll(available.size ? "2d20" : "1d20").evaluate({ allowInteractive: false });
+  const scholarly = effects.find(({ trained }) => trained);
+  const etude = effects.find(({ trained }) => !trained);
+  const applicable = new Set(rows.flatMap((row) => row.fortune));
+  const fortune = [scholarly, etude].find((effect) => applicable.has(effect));
+  const spent = fortune ?? scholarly ?? etude;
+  for (const row of rows) row.fortune = row.fortune.filter((effect) => effect === fortune);
+
+  const roll = await new Roll(fortune ? "2d20" : "1d20").evaluate({ allowInteractive: false });
   const dice = roll.dice[0].results.map(({ result }) => result);
   const breakdown = game.settings.settings.has("xdy-pf2e-workbench.rkBreakdown")
     ? game.settings.get("xdy-pf2e-workbench", "rkBreakdown") : "all";
@@ -223,17 +250,24 @@ export async function doIKnowSomething() {
     : skillTable(actor, "Recall Knowledge skills", general, dice, breakdown) + potentialModifiers(general);
   const reminders = ["dubious-knowledge", "unmistakable-lore"].filter((slug) => feats.has(slug))
     .map((slug) => `<li>@UUID[${feats.get(slug).uuid}]{${escapeHtml(feats.get(slug).name)}}</li>`).join("");
-  const buttons = [...available.values()].map(({ id, label }) =>
-    `<button type="button" data-effect-id="${escapeHtml(id)}">Spend ${escapeHtml(label)}</button>`).join("");
+  const fortuneNote = fortune ? `<p class="pza-rk-fortune"><strong>* Fortune</strong> ${dice.join(" / ")}, kept ${Math.max(...dice)}<br>
+    ${escapeHtml(fortune.label)}</p>` : "";
 
-  return ChatMessage.create({
+  const message = await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor, token }),
     whisper,
     blind: true,
-    flags: { [MODULE_ID]: { [FLAG]: { actorUuid: actor.uuid, effectIds: [...available.keys()] } } },
-    content: `<section class="pza-recall-knowledge"><p><strong>Do I know something?</strong> Secret d20: ${dice[0]}
-      ${available.size ? ` · Fortune dice: ${dice.join(" and ")} (kept ${Math.max(...dice)})` : ""}</p>
-      ${output}${reminders ? `<ul>${reminders}</ul>` : ""}
-      ${buttons ? `<div data-fortune-controls><p>Spend one applicable effect if you use a Fortune result.</p>${buttons}</div>` : ""}</section>`
+    content: `<section class="pza-recall-knowledge"><p class="pza-rk-heading"><strong>Do I know something?</strong> <span>d20 <b>${dice[0]}</b></span></p>
+      ${fortuneNote}
+      ${output}${reminders ? `<ul>${reminders}</ul>` : ""}</section>`
   });
+  if (message && spent) {
+    try {
+      await actor.items.get(spent.id)?.delete();
+    } catch (error) {
+      console.error(`PF2e Zone Automation could not spend ${spent.label}`, error);
+      ui.notifications.error(`Recall Knowledge was sent to the GM, but ${spent.label} could not be removed.`);
+    }
+  }
+  return message;
 }

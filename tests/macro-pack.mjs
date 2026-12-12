@@ -170,16 +170,17 @@ test("Recognize Spell handles PC and NPC skills and changes rarity without rolli
   assert.equal(rolls, 2);
 });
 
-test("Do I know something? keeps the skill and fortune dice secret and spends the chosen effect on demand", async () => {
+test("Do I know something? keeps skill results secret and automatically spends one fortune effect after posting", async () => {
   const createSkill = (label, rank, totalModifier, lore = false) => ({
     label, rank, lore, slug: label.toLowerCase().replaceAll(" ", "-"),
     check: { domains: ["skill-check"], createRollOptions: ({ extraRollOptions }) => new Set(extraRollOptions) },
     withRollOptions: () => ({ check: { totalModifier, modifiers: [] } })
   });
   const scholarly = { id: "scholarly", type: "effect", name: "Spell Effect: Scholarly Recollection" };
-  const etude = { id: "etude", type: "effect", name: "Spell Effect: Loremaster’s Etude" };
-  const items = new Map([[scholarly.id, scholarly], [etude.id, etude]]);
+  const etude = { id: "etude", type: "effect", name: "Spell Effect: Loremaster\u2019s Etude" };
+  const items = new Map([[scholarly.id, scholarly]]);
   scholarly.delete = async () => items.delete(scholarly.id);
+  etude.delete = async () => items.delete(etude.id);
   const actor = {
     uuid: "Actor.alvara",
     isOfType: (...types) => types.includes("character"),
@@ -187,7 +188,7 @@ test("Do I know something? keeps the skill and fortune dice secret and spends th
     skills: { religion: createSkill("Religion", 1, 8), arcana: createSkill("Arcana", 0, 2),
       "undead-lore": createSkill("Undead Lore", 1, 6, true) },
     synthetics: { rollTwice: {}, degreeOfSuccessAdjustments: {} },
-    itemTypes: { effect: [scholarly], feat: [] },
+    get itemTypes() { return { effect: [...items.values()], feat: [] }; },
     items
   };
   const target = { isOfType: (...types) => types.includes("creature"), name: "Skeleton", level: 1, rarity: "common",
@@ -221,14 +222,22 @@ test("Do I know something? keeps the skill and fortune dice secret and spends th
   const first = await doIKnowSomething();
   assert.deepEqual(first.whisper, ["gm"]);
   assert.equal(first.blind, true);
-  const rows = (message) => [...new JSDOM(message.content).window.document.querySelectorAll("tbody tr")]
-    .map(({ cells }) => [...cells].map((cell) => cell.textContent.trim()));
+  const rows = (message) => [...new JSDOM(message.content).window.document.querySelectorAll(".pza-rk-skill")]
+    .map(({ cells }) => [...cells].map((cell) => cell.querySelector("[aria-label]")?.getAttribute("aria-label") ?? cell.textContent.trim()));
   assert.deepEqual(rows(first), [
     ["Arcana", "Untrained", "+2", "6"],
-    ["Religion Fortune", "Trained", "+8", "28"],
-    ["Undead Lore Fortune", "Trained", "+6", "26"]
+    ["Religion", "Trained", "+8", "28*"],
+    ["Undead Lore", "Trained", "+6", "26*"]
   ]);
-  assert.equal(items.has(scholarly.id), true);
+  assert.equal(items.has(scholarly.id), false);
+  assert.doesNotMatch(first.content, /Spend Scholarly Recollection/);
+
+  items.set(etude.id, etude);
+  const second = await doIKnowSomething();
+  assert.deepEqual(rows(second)[0], ["Arcana", "Untrained", "+2", "22*"]);
+  assert.deepEqual(formulas, ["2d20", "2d20"]);
+  assert.equal(items.has(etude.id), false);
+  assert.doesNotMatch(second.content, /Spend Loremaster/);
 
   let renderChat;
   globalThis.Hooks = { on: (_event, callback) => { renderChat = callback; } };
@@ -237,41 +246,56 @@ test("Do I know something? keeps the skill and fortune dice secret and spends th
     return actor;
   };
   registerRecallKnowledgeChat();
-  const document = new JSDOM(first.content).window.document;
+  items.set(etude.id, etude);
+  const legacy = await ChatMessage.create({
+    flags: { "pf2e-zone-automation": { recallKnowledgeFortune: { actorUuid: actor.uuid, effectIds: [etude.id] } } },
+    content: '<section class="pza-recall-knowledge"><div data-fortune-controls><button data-effect-id="etude">Spend</button></div></section>'
+  });
+  const document = new JSDOM(legacy.content).window.document;
   const button = document.querySelector("button");
-  renderChat(first, document.body);
+  renderChat(legacy, document.body);
   assert.equal(button.onclick, null);
   game.user.isGM = true;
-  renderChat(first, document.body);
+  renderChat(legacy, document.body);
   await button.onclick();
-  assert.equal(items.has(scholarly.id), false);
-  assert.match(document.body.textContent, /Scholarly Recollection spent/);
-  const rerendered = new JSDOM(first.content).window.document;
-  renderChat(first, rerendered.body);
+  assert.equal(items.has(etude.id), false);
+  assert.match(document.body.textContent, /Loremaster's Etude spent/);
+  const rerendered = new JSDOM(legacy.content).window.document;
+  renderChat(legacy, rerendered.body);
   assert.equal(rerendered.querySelector("button"), null);
 
-  actor.itemTypes.effect = [etude];
-  const second = await doIKnowSomething();
-  assert.deepEqual(rows(second)[0], ["Arcana Fortune", "Untrained", "+2", "22"]);
-  assert.deepEqual(formulas, ["2d20", "2d20"]);
-
+  items.set(etude.id, etude);
   game.user.targets.add({ actor: target });
   const third = await doIKnowSomething();
-  assert.deepEqual(rows(third)[0], ["Religion Fortune", "Trained", "+8", "28", "Critical Success", "Critical Success",
+  assert.deepEqual(rows(third)[0], ["Religion", "Trained", "28*", "Critical Success", "Critical Success",
     "Critical Success", "Critical Success"]);
   assert.doesNotMatch(third.content, /Arcana/);
-  assert.match(third.content, /Lore DCs by attempt/);
+  assert.match(third.content, /<caption>Lore DCs<\/caption>/);
+  assert.equal(new JSDOM(third.content).window.document.querySelector(".pza-rk-identification thead tr").cells.length, 7);
+  assert.equal(items.has(etude.id), false);
 
-  actor.itemTypes.effect = [etude, scholarly];
+  items.set(etude.id, etude);
+  items.set(scholarly.id, scholarly);
   const both = await doIKnowSomething();
   assert.equal(formulas.at(-1), "2d20");
-  assert.equal(new JSDOM(both.content).window.document.querySelectorAll("button").length, 2);
+  assert.match(both.content, /Scholarly Recollection/);
+  assert.doesNotMatch(both.content, /Loremaster/);
+  assert.equal(items.has(scholarly.id), false);
+  assert.equal(items.has(etude.id), true);
 
+  items.set(scholarly.id, scholarly);
   actor.synthetics.rollTwice = { "skill-check": [{ keep: "lower", predicate: { test: () => true } }] };
   const cancelled = await doIKnowSomething();
-  assert.deepEqual(rows(cancelled)[0].slice(0, 5), ["Religion", "Trained", "+8", "12", "Failure"]);
+  assert.deepEqual(rows(cancelled)[0].slice(0, 4), ["Religion", "Trained", "12", "Failure"]);
   assert.doesNotMatch(cancelled.content, /Spend/);
   assert.equal(formulas.at(-1), "1d20");
+  assert.equal(items.has(scholarly.id), false);
+  assert.equal(items.has(etude.id), true);
+
+  actor.synthetics.rollTwice = {};
+  globalThis.ChatMessage.create = async () => { throw new Error("Chat unavailable"); };
+  await assert.rejects(doIKnowSomething(), /Chat unavailable/);
+  assert.equal(items.has(etude.id), true);
 });
 
 test("compiled Macro pack provides the module hotbar macros", async () => {
