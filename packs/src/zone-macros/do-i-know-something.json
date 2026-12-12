@@ -1,0 +1,16 @@
+{
+  "name": "Do I know something?",
+  "type": "script",
+  "scope": "global",
+  "command": "const zoneModule = game.modules.get(\"pf2e-zone-automation\");\n\nif (!zoneModule?.active || !zoneModule.api?.doIKnowSomething) {\n  ui.notifications.error(\"Enable PF2e Zone Automation first.\");\n} else {\n  await zoneModule.api.doIKnowSomething();\n}\n",
+  "author": null,
+  "img": "modules/pf2e-zone-automation/assets/macros/do-i-know-something.png",
+  "folder": null,
+  "sort": 0,
+  "ownership": {
+    "default": 2
+  },
+  "flags": {},
+  "_id": "pzaDoIKnowThing1",
+  "_key": "!macros!pzaDoIKnowThing1"
+}

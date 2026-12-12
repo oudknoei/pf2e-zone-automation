@@ -15,6 +15,7 @@ import { registerSessionNotesSettings, registerSessionNotesSettingsUI } from "./
 import { registerSessionNotesChat, refreshSessionNotesChat } from "./session-notes-chat.js";
 import { promptAdvanceSessionTime, registerSessionClockHooks } from "./session-notes-clock.js";
 import { recognizeSpell, registerRecognizeSpellChat } from "./recognize-spell.js";
+import { doIKnowSomething, registerRecallKnowledgeChat } from "./recall-knowledge.js";
 import { registerChampionReactionReminders } from "./champion-reaction-reminders.js";
 
 const MODULE_ID = "pf2e-zone-automation";
@@ -47,10 +48,12 @@ Hooks.once("init", () => {
     openSessionNotes,
     openQuickNote,
     promptAdvanceSessionTime,
-    recognizeSpell
+    recognizeSpell,
+    doIKnowSomething
   };
 
   registerRecognizeSpellChat();
+  registerRecallKnowledgeChat();
   registerHeroPointReminderChat();
   registerSessionNotesChat();
 

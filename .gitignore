@@ -8,3 +8,4 @@ dist/
 test-results/
 playwright-report/
 .obsidian
+updatePF2eZone.ps1

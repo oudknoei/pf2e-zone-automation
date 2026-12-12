@@ -5,6 +5,7 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 import { compiledPackRecords } from "./compiled-pack-records.mjs";
 import { recognizeSpell, registerRecognizeSpellChat } from "../scripts/recognize-spell.js";
+import { doIKnowSomething, registerRecallKnowledgeChat } from "../scripts/recall-knowledge.js";
 
 const root = resolve(import.meta.dirname, "..");
 const expectedMacros = new Map([
@@ -55,6 +56,11 @@ const expectedMacros = new Map([
     image: "modules/pf2e-zone-automation/assets/macros/recognize-spell.webp",
     api: "recognizeSpell",
     ownership: 0
+  }],
+  ["pzaDoIKnowThing1", {
+    name: "Do I know something?",
+    image: "modules/pf2e-zone-automation/assets/macros/do-i-know-something.png",
+    api: "doIKnowSomething"
   }]
 ]);
 
@@ -164,6 +170,110 @@ test("Recognize Spell handles PC and NPC skills and changes rarity without rolli
   assert.equal(rolls, 2);
 });
 
+test("Do I know something? keeps the skill and fortune dice secret and spends the chosen effect on demand", async () => {
+  const createSkill = (label, rank, totalModifier, lore = false) => ({
+    label, rank, lore, slug: label.toLowerCase().replaceAll(" ", "-"),
+    check: { domains: ["skill-check"], createRollOptions: ({ extraRollOptions }) => new Set(extraRollOptions) },
+    withRollOptions: () => ({ check: { totalModifier, modifiers: [] } })
+  });
+  const scholarly = { id: "scholarly", type: "effect", name: "Spell Effect: Scholarly Recollection" };
+  const etude = { id: "etude", type: "effect", name: "Spell Effect: Loremaster’s Etude" };
+  const items = new Map([[scholarly.id, scholarly], [etude.id, etude]]);
+  scholarly.delete = async () => items.delete(scholarly.id);
+  const actor = {
+    uuid: "Actor.alvara",
+    isOfType: (...types) => types.includes("character"),
+    isOwner: true,
+    skills: { religion: createSkill("Religion", 1, 8), arcana: createSkill("Arcana", 0, 2),
+      "undead-lore": createSkill("Undead Lore", 1, 6, true) },
+    synthetics: { rollTwice: {}, degreeOfSuccessAdjustments: {} },
+    itemTypes: { effect: [scholarly], feat: [] },
+    items
+  };
+  const target = { isOfType: (...types) => types.includes("creature"), name: "Skeleton", level: 1, rarity: "common",
+    traits: new Set(["undead"]) };
+  globalThis.game = {
+    user: { isGM: false, character: actor, targets: new Set() },
+    settings: { settings: new Map() },
+    pf2e: { CheckModifier: class { constructor(_slug, check) { Object.assign(this, check); } } }
+  };
+  globalThis.canvas = { tokens: { controlled: [] } };
+  const formulas = [];
+  globalThis.Roll = class {
+    constructor(formula) {
+      this.formula = formula;
+      formulas.push(formula);
+    }
+
+    async evaluate() {
+      const dice = this.formula === "2d20" ? [4, 20] : [4];
+      return { dice: [{ results: dice.map((result) => ({ result })) }] };
+    }
+  };
+  globalThis.ChatMessage = {
+    getWhisperRecipients: () => [{ id: "gm" }],
+    getSpeaker: () => ({}),
+    create: async (data) => ({
+      ...data,
+      async setFlag(moduleId, key, value) { this.flags[moduleId][key] = value; }
+    })
+  };
+  const first = await doIKnowSomething();
+  assert.deepEqual(first.whisper, ["gm"]);
+  assert.equal(first.blind, true);
+  const rows = (message) => [...new JSDOM(message.content).window.document.querySelectorAll("tbody tr")]
+    .map(({ cells }) => [...cells].map((cell) => cell.textContent.trim()));
+  assert.deepEqual(rows(first), [
+    ["Arcana", "Untrained", "+2", "6"],
+    ["Religion Fortune", "Trained", "+8", "28"],
+    ["Undead Lore Fortune", "Trained", "+6", "26"]
+  ]);
+  assert.equal(items.has(scholarly.id), true);
+
+  let renderChat;
+  globalThis.Hooks = { on: (_event, callback) => { renderChat = callback; } };
+  globalThis.fromUuid = async (uuid) => {
+    assert.equal(uuid, actor.uuid);
+    return actor;
+  };
+  registerRecallKnowledgeChat();
+  const document = new JSDOM(first.content).window.document;
+  const button = document.querySelector("button");
+  renderChat(first, document.body);
+  assert.equal(button.onclick, null);
+  game.user.isGM = true;
+  renderChat(first, document.body);
+  await button.onclick();
+  assert.equal(items.has(scholarly.id), false);
+  assert.match(document.body.textContent, /Scholarly Recollection spent/);
+  const rerendered = new JSDOM(first.content).window.document;
+  renderChat(first, rerendered.body);
+  assert.equal(rerendered.querySelector("button"), null);
+
+  actor.itemTypes.effect = [etude];
+  const second = await doIKnowSomething();
+  assert.deepEqual(rows(second)[0], ["Arcana Fortune", "Untrained", "+2", "22"]);
+  assert.deepEqual(formulas, ["2d20", "2d20"]);
+
+  game.user.targets.add({ actor: target });
+  const third = await doIKnowSomething();
+  assert.deepEqual(rows(third)[0], ["Religion Fortune", "Trained", "+8", "28", "Critical Success", "Critical Success",
+    "Critical Success", "Critical Success"]);
+  assert.doesNotMatch(third.content, /Arcana/);
+  assert.match(third.content, /Lore DCs by attempt/);
+
+  actor.itemTypes.effect = [etude, scholarly];
+  const both = await doIKnowSomething();
+  assert.equal(formulas.at(-1), "2d20");
+  assert.equal(new JSDOM(both.content).window.document.querySelectorAll("button").length, 2);
+
+  actor.synthetics.rollTwice = { "skill-check": [{ keep: "lower", predicate: { test: () => true } }] };
+  const cancelled = await doIKnowSomething();
+  assert.deepEqual(rows(cancelled)[0].slice(0, 5), ["Religion", "Trained", "+8", "12", "Failure"]);
+  assert.doesNotMatch(cancelled.content, /Spend/);
+  assert.equal(formulas.at(-1), "1d20");
+});
+
 test("compiled Macro pack provides the module hotbar macros", async () => {
   const manifest = JSON.parse(readFileSync(join(root, "module.json"), "utf8"));
   const pack = manifest.packs.find(({ name }) => name === "zone-macros");
@@ -206,8 +316,12 @@ test("compiled Macro pack provides the module hotbar macros", async () => {
       const imagePath = image.replace("modules/pf2e-zone-automation/", "");
       const imageData = readFileSync(join(root, imagePath));
 
-      assert.equal(imageData.subarray(0, 4).toString("ascii"), "RIFF");
-      assert.equal(imageData.subarray(8, 12).toString("ascii"), "WEBP");
+      if (image.endsWith(".png")) {
+        assert.equal(imageData.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      } else {
+        assert.equal(imageData.subarray(0, 4).toString("ascii"), "RIFF");
+        assert.equal(imageData.subarray(8, 12).toString("ascii"), "WEBP");
+      }
     }
   } finally {
     assert.ok(scratch.startsWith(`${scratchRoot}${sep}`));
