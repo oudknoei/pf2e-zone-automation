@@ -17,6 +17,7 @@ const OUTCOMES = ["criticalFailure", "failure", "success", "criticalSuccess"];
 const OUTCOME_LABELS = ["Critical Failure", "Failure", "Success", "Critical Success"];
 const OUTCOME_SHORT = ["CrFail", "Fail", "Suc", "CrSuc"];
 const RANKS = ["Untrained", "Trained", "Expert", "Master", "Legendary"];
+const ASSURANCE_LABELS = { assurance: "Assurance", "assured-knowledge": "Assured Knowledge" };
 const FORTUNE_EFFECTS = {
   oKxsDz4g7MMAfIob: { label: "Scholarly Recollection", trained: true, priority: 0 },
   "0TB7pLXBiVPMB08U": { label: "Loremaster's Etude", trained: false, priority: 1 },
@@ -61,12 +62,13 @@ function prepareCheck(actor, slug, target, effects, label) {
     (rule) => rule.keep === "lower" && rule.predicate.test(options)
   ));
   const fortune = misfortune ? [] : effects.filter((effect) => !effect.trained || rank > 0);
-  // The PF2e feat registers this substitution only for the skill selected on that copy of Assurance.
-  const hasAssurance = rank > 0 && !misfortune && domains.some((domain) =>
-    actor.synthetics.rollSubstitutions?.[domain]?.some(
-      (rule) => rule.slug === "assurance" && (rule.predicate?.test(options) ?? true)
-    ));
-  const assurance = hasAssurance ? check.modifiers.find(({ type, enabled }) => type === "proficiency" && enabled) : null;
+  // Assured Knowledge supplies a Recall Knowledge substitution even for an untrained skill.
+  const substitution = misfortune ? null : domains
+    .flatMap((domain) => actor.synthetics.rollSubstitutions?.[domain] ?? [])
+    .find((rule) => (rule.slug === "assured-knowledge" || (rule.slug === "assurance" && rank > 0))
+      && (rule.predicate?.test(options) ?? true));
+  const proficiency = substitution ? check.modifiers.find(({ type, enabled }) => type === "proficiency" && enabled) : null;
+  const assurance = proficiency ? { slug: substitution.slug, proficiency } : null;
   const conditional = check.modifiers.filter(({ predicate }) =>
     /"action:recall-knowledge(?::[^"\\]*)?"/.test(JSON.stringify(predicate)));
   return { slug, label: label ?? skill.label, rank, modifier: check.totalModifier, domains, options, fortune, assurance,
@@ -115,7 +117,7 @@ function outcome(actor, row, result, dc) {
   const natural = clamp(degree + (die === 20 ? 1 : die === 1 ? -1 : 0));
   const options = new Set([...row.options, `check:total:${total}`, `check:total:natural:${die}`, `check:total:delta:${delta}`]);
   if (assurance) {
-    options.add("substitute:assurance");
+    options.add(`substitute:${assurance.slug}`);
     options.add("fortune");
   }
   const adjustments = row.domains.flatMap((domain) => actor.synthetics.degreeOfSuccessAdjustments?.[domain] ?? [])
@@ -139,20 +141,21 @@ function skillTable(actor, title, rows, dice, breakdown, dcs = []) {
   const headings = dcs.map((dc, i) => `<th scope="col"><span class="pza-rk-attempt">${i + 1}${["st", "nd", "rd"][i] ?? "th"}</span>${dc ?? "-"}</th>`).join("");
   const body = rows.map((row) => {
     const rolledDie = row.fortune.length ? Math.max(...dice) : dice[0];
-    const assurance = row.assurance && 10 + row.assurance.modifier > rolledDie + row.modifier;
+    const assurance = row.assurance && 10 + row.assurance.proficiency.modifier > rolledDie + row.modifier ? row.assurance : null;
     const die = assurance ? 10 : rolledDie;
-    const bonus = assurance ? row.assurance.modifier : row.modifier;
+    const bonus = assurance ? assurance.proficiency.modifier : row.modifier;
     const total = die + bonus;
     const fortune = !assurance && row.fortune.length ? `<sup title="${escapeHtml(row.fortune[0].label)}">*</sup>` : "";
-    const modifiers = assurance ? [row.assurance] : row.modifiers;
+    const modifiers = assurance ? [assurance.proficiency] : row.modifiers;
     const details = modifiers.filter(({ type }) => breakdown === "all"
       || (breakdown === "extra" && !["ability", "proficiency"].includes(type)))
       .map(({ label, signedValue }) => `<span>${escapeHtml(label)} ${escapeHtml(signedValue)}</span>`).join("");
     const cells = dcs.map((dc) => `<td>${dc == null ? "-" : outcome(actor, row, { die, total, assurance }, dc)}</td>`).join("");
     const modifier = `${bonus >= 0 ? "+" : ""}${bonus}`;
-    const breakdownTitle = assurance ? `Assurance: 10, proficiency ${modifier}` : `d20 ${die}, modifier ${modifier}`;
+    const assuranceLabel = assurance ? ASSURANCE_LABELS[assurance.slug] : "";
+    const breakdownTitle = assurance ? `${assuranceLabel}: 10, proficiency ${modifier}` : `d20 ${die}, modifier ${modifier}`;
     const rank = RANKS[row.rank] ?? RANKS[0];
-    return `<tr class="pza-rk-skill"><th scope="row">${escapeHtml(row.label)}${assurance ? '<small class="pza-rk-assurance">Assurance</small>' : ""}</th>
+    return `<tr class="pza-rk-skill"><th scope="row">${escapeHtml(row.label)}${assurance ? `<small class="pza-rk-assurance">${assuranceLabel}</small>` : ""}</th>
       <td><span class="pza-rk-rank pza-rk-rank-${row.rank}" title="${rank}" aria-label="${rank}">${rank[0]}</span></td>
       ${identification ? "" : `<td>${modifier}</td>`}<td><strong title="${breakdownTitle}">${total}</strong>${fortune}</td>${cells}</tr>
       ${details ? `<tr class="pza-rk-breakdown"><td colspan="${columns}"><div class="pza-rk-modifiers">${details}</div></td></tr>` : ""}`;

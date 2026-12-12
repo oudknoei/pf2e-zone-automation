@@ -342,6 +342,19 @@ test("Do I know something? keeps rolls secret, spends fortune effects, and uses 
   const assuredLore = await doIKnowSomething();
   assert.deepEqual(rows(assuredLore)[1], ["Undead LoreAssurance", "Trained", "+5", "15"]);
 
+  actor.synthetics.rollSubstitutions = { "skill-check": [{
+    slug: "assured-knowledge", predicate: { test: (options) => options.has("action:recall-knowledge") }
+  }] };
+  const assuredTarget = await doIKnowSomething();
+  assert.deepEqual(rows(assuredTarget)[0].slice(0, 5), ["ReligionAssured Knowledge", "Trained", "16", "Success", "Failure"]);
+  game.user.targets.clear();
+  const assuredKnowledge = await doIKnowSomething();
+  assert.deepEqual(rows(assuredKnowledge), [
+    ["ArcanaAssured Knowledge", "Untrained", "+0", "10"],
+    ["ReligionAssured Knowledge", "Trained", "+6", "16"],
+    ["Undead LoreAssured Knowledge", "Trained", "+5", "15"]
+  ]);
+
   items.set(etude.id, etude);
   globalThis.ChatMessage.create = async () => { throw new Error("Chat unavailable"); };
   await assert.rejects(doIKnowSomething(), /Chat unavailable/);
