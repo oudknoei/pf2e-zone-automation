@@ -178,9 +178,12 @@ test("Do I know something? keeps skill results secret and automatically spends o
   });
   const scholarly = { id: "scholarly", type: "effect", name: "Spell Effect: Scholarly Recollection" };
   const etude = { id: "etude", type: "effect", name: "Spell Effect: Loremaster\u2019s Etude" };
+  const knowTheEnemy = { id: "enemy", type: "effect", name: "Spell Effect: Know the Enemy",
+    sourceId: "Compendium.pf2e.spell-effects.Item.ZmoLNdkOWwZgSrti" };
   const items = new Map([[scholarly.id, scholarly]]);
   scholarly.delete = async () => items.delete(scholarly.id);
   etude.delete = async () => items.delete(etude.id);
+  knowTheEnemy.delete = async () => items.delete(knowTheEnemy.id);
   const actor = {
     uuid: "Actor.alvara",
     isOfType: (...types) => types.includes("character"),
@@ -274,6 +277,14 @@ test("Do I know something? keeps skill results secret and automatically spends o
   assert.equal(new JSDOM(third.content).window.document.querySelector(".pza-rk-identification thead tr").cells.length, 7);
   assert.equal(items.has(etude.id), false);
 
+  items.set(knowTheEnemy.id, knowTheEnemy);
+  const enemy = await doIKnowSomething();
+  assert.equal(formulas.at(-1), "2d20");
+  assert.match(enemy.content, /Know the Enemy/);
+  assert.deepEqual(rows(enemy)[0], rows(third)[0]);
+  assert.equal(items.has(knowTheEnemy.id), false);
+
+  items.set(knowTheEnemy.id, knowTheEnemy);
   items.set(etude.id, etude);
   items.set(scholarly.id, scholarly);
   const both = await doIKnowSomething();
@@ -282,7 +293,14 @@ test("Do I know something? keeps skill results secret and automatically spends o
   assert.doesNotMatch(both.content, /Loremaster/);
   assert.equal(items.has(scholarly.id), false);
   assert.equal(items.has(etude.id), true);
+  assert.equal(items.has(knowTheEnemy.id), true);
 
+  const etudeAndEnemy = await doIKnowSomething();
+  assert.match(etudeAndEnemy.content, /Loremaster/);
+  assert.equal(items.has(etude.id), false);
+  assert.equal(items.has(knowTheEnemy.id), true);
+
+  items.set(etude.id, etude);
   items.set(scholarly.id, scholarly);
   actor.synthetics.rollTwice = { "skill-check": [{ keep: "lower", predicate: { test: () => true } }] };
   const cancelled = await doIKnowSomething();

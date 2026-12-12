@@ -18,8 +18,9 @@ const OUTCOME_LABELS = ["Critical Failure", "Failure", "Success", "Critical Succ
 const OUTCOME_SHORT = ["CrFail", "Fail", "Suc", "CrSuc"];
 const RANKS = ["Untrained", "Trained", "Expert", "Master", "Legendary"];
 const FORTUNE_EFFECTS = {
-  oKxsDz4g7MMAfIob: { label: "Scholarly Recollection", trained: true },
-  "0TB7pLXBiVPMB08U": { label: "Loremaster's Etude", trained: false }
+  oKxsDz4g7MMAfIob: { label: "Scholarly Recollection", trained: true, priority: 0 },
+  "0TB7pLXBiVPMB08U": { label: "Loremaster's Etude", trained: false, priority: 1 },
+  ZmoLNdkOWwZgSrti: { label: "Know the Enemy", trained: false, priority: 2 }
 };
 const rollsInProgress = new Set();
 
@@ -39,7 +40,7 @@ function activeFortuneEffects(actor) {
     if (skillRules?.length && skillRules.every(({ ignored }) => ignored)) return [];
     const effect = getFortuneEffect(item);
     return effect ? [{ id: item.id, ...effect }] : [];
-  });
+  }).sort((a, b) => a.priority - b.priority);
 }
 
 /** Prepares the system's skill modifiers and predicates without running any roll hooks that spend effects. */
@@ -235,11 +236,9 @@ async function rollRecallKnowledge(actor, token, whisper) {
   const general = groups.length ? [] : [...SKILLS, ...lore].filter((slug) => actor.skills[slug])
     .map((slug) => prepareCheck(actor, slug, null, effects));
   const rows = [...general, ...groups.flatMap(({ primary, checks }) => [...primary, ...checks])];
-  const scholarly = effects.find(({ trained }) => trained);
-  const etude = effects.find(({ trained }) => !trained);
   const applicable = new Set(rows.flatMap((row) => row.fortune));
-  const fortune = [scholarly, etude].find((effect) => applicable.has(effect));
-  const spent = fortune ?? scholarly ?? etude;
+  const fortune = effects.find((effect) => applicable.has(effect));
+  const spent = fortune ?? effects[0];
   for (const row of rows) row.fortune = row.fortune.filter((effect) => effect === fortune);
 
   const roll = await new Roll(fortune ? "2d20" : "1d20").evaluate({ allowInteractive: false });
