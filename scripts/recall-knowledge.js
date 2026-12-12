@@ -61,9 +61,15 @@ function prepareCheck(actor, slug, target, effects, label) {
     (rule) => rule.keep === "lower" && rule.predicate.test(options)
   ));
   const fortune = misfortune ? [] : effects.filter((effect) => !effect.trained || rank > 0);
+  // The PF2e feat registers this substitution only for the skill selected on that copy of Assurance.
+  const hasAssurance = rank > 0 && !misfortune && domains.some((domain) =>
+    actor.synthetics.rollSubstitutions?.[domain]?.some(
+      (rule) => rule.slug === "assurance" && (rule.predicate?.test(options) ?? true)
+    ));
+  const assurance = hasAssurance ? check.modifiers.find(({ type, enabled }) => type === "proficiency" && enabled) : null;
   const conditional = check.modifiers.filter(({ predicate }) =>
     /"action:recall-knowledge(?::[^"\\]*)?"/.test(JSON.stringify(predicate)));
-  return { slug, label: label ?? skill.label, rank, modifier: check.totalModifier, domains, options, fortune,
+  return { slug, label: label ?? skill.label, rank, modifier: check.totalModifier, domains, options, fortune, assurance,
     modifiers: check.modifiers.filter((modifier) => modifier.enabled), conditional };
 }
 
@@ -99,15 +105,19 @@ function prepareTarget(actor, target, lore, effects, feats) {
   };
 }
 
-/** Calculates the outcome for the die actually used by this row, including conditional PF2e adjustments. */
-function outcome(actor, row, die, dc) {
-  const total = die + row.modifier;
+/** Calculates the outcome for the chosen roll or Assurance result, including conditional PF2e adjustments. */
+function outcome(actor, row, result, dc) {
+  const { die, total, assurance } = result;
   const delta = total - dc;
   const degree = delta >= 10 ? 3 : delta >= 0 ? 2 : delta <= -10 ? 0 : 1;
   /** Bounds natural roll and effect adjustments to PF2e's four degrees. */
   const clamp = (value) => Math.max(0, Math.min(3, value));
   const natural = clamp(degree + (die === 20 ? 1 : die === 1 ? -1 : 0));
   const options = new Set([...row.options, `check:total:${total}`, `check:total:natural:${die}`, `check:total:delta:${delta}`]);
+  if (assurance) {
+    options.add("substitute:assurance");
+    options.add("fortune");
+  }
   const adjustments = row.domains.flatMap((domain) => actor.synthetics.degreeOfSuccessAdjustments?.[domain] ?? [])
     .filter((adjustment) => adjustment.predicate?.test(adjustment.options ?? options) ?? true)
     .flatMap(({ adjustments }) => [adjustments.all, adjustments[OUTCOMES[natural]]].filter(Boolean));
@@ -115,10 +125,10 @@ function outcome(actor, row, die, dc) {
     const fixed = OUTCOMES.indexOf(amount);
     return { degree: fixed >= 0 ? fixed : clamp(natural + amount), label };
   }).reduce((best, result) => !best || result.degree >= best.degree ? result : best, null);
-  const result = modified?.degree ?? natural;
-  const label = OUTCOME_LABELS[result];
-  const title = result === natural ? label : `${label} (was ${OUTCOME_LABELS[natural]}: ${modified.label})`;
-  return `<span class="pza-rk-outcome pza-rk-outcome-${result}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${OUTCOME_SHORT[result]}</span>`;
+  const finalDegree = modified?.degree ?? natural;
+  const label = OUTCOME_LABELS[finalDegree];
+  const title = finalDegree === natural ? label : `${label} (was ${OUTCOME_LABELS[natural]}: ${modified.label})`;
+  return `<span class="pza-rk-outcome pza-rk-outcome-${finalDegree}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">${OUTCOME_SHORT[finalDegree]}</span>`;
 }
 
 /** Lists applied modifiers with optional detail and gives each row its shared normal or fortune die. */
@@ -128,17 +138,23 @@ function skillTable(actor, title, rows, dice, breakdown, dcs = []) {
   const columns = identification ? 3 + dcs.length : 4;
   const headings = dcs.map((dc, i) => `<th scope="col"><span class="pza-rk-attempt">${i + 1}${["st", "nd", "rd"][i] ?? "th"}</span>${dc ?? "-"}</th>`).join("");
   const body = rows.map((row) => {
-    const die = row.fortune.length ? Math.max(...dice) : dice[0];
-    const fortune = row.fortune.length ? `<sup title="${escapeHtml(row.fortune.map(({ label }) => label).join(", "))}">*</sup>` : "";
-    const details = row.modifiers.filter(({ type }) => breakdown === "all"
+    const rolledDie = row.fortune.length ? Math.max(...dice) : dice[0];
+    const assurance = row.assurance && 10 + row.assurance.modifier > rolledDie + row.modifier;
+    const die = assurance ? 10 : rolledDie;
+    const bonus = assurance ? row.assurance.modifier : row.modifier;
+    const total = die + bonus;
+    const fortune = !assurance && row.fortune.length ? `<sup title="${escapeHtml(row.fortune[0].label)}">*</sup>` : "";
+    const modifiers = assurance ? [row.assurance] : row.modifiers;
+    const details = modifiers.filter(({ type }) => breakdown === "all"
       || (breakdown === "extra" && !["ability", "proficiency"].includes(type)))
       .map(({ label, signedValue }) => `<span>${escapeHtml(label)} ${escapeHtml(signedValue)}</span>`).join("");
-    const cells = dcs.map((dc) => `<td>${dc == null ? "—" : outcome(actor, row, die, dc)}</td>`).join("");
-    const modifier = `${row.modifier >= 0 ? "+" : ""}${row.modifier}`;
+    const cells = dcs.map((dc) => `<td>${dc == null ? "-" : outcome(actor, row, { die, total, assurance }, dc)}</td>`).join("");
+    const modifier = `${bonus >= 0 ? "+" : ""}${bonus}`;
+    const breakdownTitle = assurance ? `Assurance: 10, proficiency ${modifier}` : `d20 ${die}, modifier ${modifier}`;
     const rank = RANKS[row.rank] ?? RANKS[0];
-    return `<tr class="pza-rk-skill"><th scope="row">${escapeHtml(row.label)}</th>
+    return `<tr class="pza-rk-skill"><th scope="row">${escapeHtml(row.label)}${assurance ? '<small class="pza-rk-assurance">Assurance</small>' : ""}</th>
       <td><span class="pza-rk-rank pza-rk-rank-${row.rank}" title="${rank}" aria-label="${rank}">${rank[0]}</span></td>
-      ${identification ? "" : `<td>${modifier}</td>`}<td><strong title="d20 ${die}, modifier ${modifier}">${die + row.modifier}</strong>${fortune}</td>${cells}</tr>
+      ${identification ? "" : `<td>${modifier}</td>`}<td><strong title="${breakdownTitle}">${total}</strong>${fortune}</td>${cells}</tr>
       ${details ? `<tr class="pza-rk-breakdown"><td colspan="${columns}"><div class="pza-rk-modifiers">${details}</div></td></tr>` : ""}`;
   }).join("");
   return `<table class="${identification ? "pza-rk-identification" : "pza-rk-totals"}">

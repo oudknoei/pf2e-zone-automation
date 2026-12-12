@@ -170,12 +170,18 @@ test("Recognize Spell handles PC and NPC skills and changes rarity without rolli
   assert.equal(rolls, 2);
 });
 
-test("Do I know something? keeps skill results secret and automatically spends one fortune effect after posting", async () => {
-  const createSkill = (label, rank, totalModifier, lore = false) => ({
-    label, rank, lore, slug: label.toLowerCase().replaceAll(" ", "-"),
-    check: { domains: ["skill-check"], createRollOptions: ({ extraRollOptions }) => new Set(extraRollOptions) },
-    withRollOptions: () => ({ check: { totalModifier, modifiers: [] } })
-  });
+test("Do I know something? keeps rolls secret, spends fortune effects, and uses Assurance when it wins", async () => {
+  const createSkill = (label, rank, totalModifier, lore = false, proficiency = 0) => {
+    const slug = label.toLowerCase().replaceAll(" ", "-");
+    return {
+      label, rank, lore, slug,
+      check: { domains: ["skill-check", slug], createRollOptions: ({ extraRollOptions }) => new Set(extraRollOptions) },
+      withRollOptions: () => ({ check: { totalModifier, modifiers: [
+        { label: "Proficiency", type: "proficiency", modifier: proficiency, signedValue: `+${proficiency}`, enabled: true },
+        { label: "Ability", type: "ability", signedValue: `+${totalModifier - proficiency}`, enabled: true }
+      ] } })
+    };
+  };
   const scholarly = { id: "scholarly", type: "effect", name: "Spell Effect: Scholarly Recollection" };
   const etude = { id: "etude", type: "effect", name: "Spell Effect: Loremaster\u2019s Etude" };
   const knowTheEnemy = { id: "enemy", type: "effect", name: "Spell Effect: Know the Enemy",
@@ -188,8 +194,8 @@ test("Do I know something? keeps skill results secret and automatically spends o
     uuid: "Actor.alvara",
     isOfType: (...types) => types.includes("character"),
     isOwner: true,
-    skills: { religion: createSkill("Religion", 1, 8), arcana: createSkill("Arcana", 0, 2),
-      "undead-lore": createSkill("Undead Lore", 1, 6, true) },
+    skills: { religion: createSkill("Religion", 1, 8, false, 6), arcana: createSkill("Arcana", 0, 2),
+      "undead-lore": createSkill("Undead Lore", 1, 6, true, 5) },
     synthetics: { rollTwice: {}, degreeOfSuccessAdjustments: {} },
     get itemTypes() { return { effect: [...items.values()], feat: [] }; },
     items
@@ -203,6 +209,7 @@ test("Do I know something? keeps skill results secret and automatically spends o
   };
   globalThis.canvas = { tokens: { controlled: [] } };
   const formulas = [];
+  let firstDie = 4;
   globalThis.Roll = class {
     constructor(formula) {
       this.formula = formula;
@@ -210,7 +217,7 @@ test("Do I know something? keeps skill results secret and automatically spends o
     }
 
     async evaluate() {
-      const dice = this.formula === "2d20" ? [4, 20] : [4];
+      const dice = this.formula === "2d20" ? [firstDie, 20] : [firstDie];
       return { dice: [{ results: dice.map((result) => ({ result })) }] };
     }
   };
@@ -311,6 +318,31 @@ test("Do I know something? keeps skill results secret and automatically spends o
   assert.equal(items.has(etude.id), true);
 
   actor.synthetics.rollTwice = {};
+  items.delete(etude.id);
+  items.delete(knowTheEnemy.id);
+  actor.synthetics.rollSubstitutions = { religion: [{ slug: "assurance", predicate: { test: () => true } }] };
+  firstDie = 1;
+  const assured = await doIKnowSomething();
+  const assuredDocument = new JSDOM(assured.content).window.document;
+  assert.deepEqual(rows(assured)[0].slice(0, 5), ["ReligionAssurance", "Trained", "16", "Success", "Failure"]);
+  assert.deepEqual(rows(assured)[1], ["Undead Lore", "Trained", "+6", "7"]);
+  assert.equal(assuredDocument.querySelector(".pza-rk-skill strong").title, "Assurance: 10, proficiency +6");
+  assert.equal(assuredDocument.querySelector(".pza-rk-breakdown").textContent.trim(), "Proficiency +6");
+
+  firstDie = 8;
+  const tie = await doIKnowSomething();
+  assert.deepEqual(rows(tie)[0].slice(0, 4), ["Religion", "Trained", "16", "Success"]);
+
+  firstDie = 1;
+  items.set(etude.id, etude);
+  const betterFortune = await doIKnowSomething();
+  assert.deepEqual(rows(betterFortune)[0].slice(0, 4), ["Religion", "Trained", "28*", "Critical Success"]);
+
+  actor.synthetics.rollSubstitutions["undead-lore"] = [{ slug: "assurance" }];
+  const assuredLore = await doIKnowSomething();
+  assert.deepEqual(rows(assuredLore)[1], ["Undead LoreAssurance", "Trained", "+5", "15"]);
+
+  items.set(etude.id, etude);
   globalThis.ChatMessage.create = async () => { throw new Error("Chat unavailable"); };
   await assert.rejects(doIKnowSomething(), /Chat unavailable/);
   assert.equal(items.has(etude.id), true);

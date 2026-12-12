@@ -1293,6 +1293,12 @@ body.theme-dark .application:not(.theme-light) .pza-session-notes,
   font-weight: 400;
 }
 
+.pza-recall-knowledge .pza-rk-assurance {
+  display: block;
+  font-size: 10px;
+  font-weight: 400;
+}
+
 .pza-recall-knowledge sup {
   margin-left: 1px;
 }
