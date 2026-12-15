@@ -6,6 +6,7 @@ import { JSDOM } from "jsdom";
 import { compiledPackRecords } from "./compiled-pack-records.mjs";
 import { recognizeSpell, registerRecognizeSpellChat } from "../scripts/recognize-spell.js";
 import { doIKnowSomething, registerRecallKnowledgeChat } from "../scripts/recall-knowledge.js";
+import { openDefensiveAdvance } from "../scripts/defensive-advance.js";
 
 const root = resolve(import.meta.dirname, "..");
 const expectedMacros = new Map([
@@ -66,6 +67,11 @@ const expectedMacros = new Map([
     name: "Configure Role Permissions",
     image: "icons/sundries/misc/lock-steel-blue.webp",
     ownership: 0
+  }],
+  ["pzaDefAdvance001", {
+    name: "Defensive Advance",
+    image: "icons/skills/melee/sword-shield-stylized-white.webp",
+    api: "openDefensiveAdvance"
   }]
 ]);
 
@@ -364,6 +370,138 @@ test("Do I know something? keeps rolls secret, spends fortune effects, and uses 
   globalThis.ChatMessage.create = async () => { throw new Error("Chat unavailable"); };
   await assert.rejects(doIKnowSomething(), /Chat unavailable/);
   assert.equal(items.has(etude.id), true);
+});
+
+test("Defensive Advance validates a one-move path, prompts for MAP and ambiguous weapons, and rolls hit damage", async () => {
+  const steps = [];
+  const warnings = [];
+  const scene = { walls: [] };
+  const makeDocument = (x, y) => ({
+    x, y, elevation: 0, parent: scene,
+    getSnappedPosition: (position) => position,
+    getCenterPoint(position = this) { return { x: position.x + 50, y: position.y + 50 }; },
+    getOccupiedGridSpaceOffsets(position = this) { return [{ i: position.y / 100, j: position.x / 100 }]; }
+  });
+  const source = makeDocument(0, 100);
+  source.uuid = "Scene.test.Token.source";
+  source.move = async (path) => {
+    steps.push("move");
+    Object.assign(source, path.at(-1));
+    return true;
+  };
+  const enemy = { name: "Skeleton <Guard>", actor: { name: "Skeleton" }, document: makeDocument(300, 100) };
+  const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / 100 * 5;
+  enemy.distanceTo = (position) => distance(enemy.document, position);
+  const context = { outcome: "success" };
+  let degree = 2;
+  let selectedMap;
+  const makeStrike = (label, category = "martial") => ({
+    label, ready: true, item: { isMelee: true, category },
+    variants: [0, 1, 2].map((mapIncreases) => ({ roll: async ({ target, callback }) => {
+      assert.equal(target, enemy);
+      selectedMap = mapIncreases;
+      steps.push(label);
+      callback(null, null, { flags: { pf2e: { context } } });
+      return { degreeOfSuccess: degree };
+    } })),
+    damage: async (params) => {
+      assert.deepEqual(params, { target: enemy, checkContext: context, mapIncreases: selectedMap });
+      steps.push("damage");
+    },
+    critical: async (params) => {
+      assert.deepEqual(params, { target: enemy, checkContext: context, mapIncreases: selectedMap });
+      steps.push("critical");
+    }
+  });
+  const spear = makeStrike("Spear");
+  const mace = makeStrike("Mace");
+  const actor = { isOwner: true, isEnemyOf: (target) => target === enemy.actor, heldShield: {}, getReach: ({ weapon }) => weapon.reach ?? 5,
+    itemTypes: { feat: [{ slug: "defensive-advance" }] }, system: {
+      actions: [spear, makeStrike("Fist", "unarmed")], attributes: { shield: { raised: false } },
+      movement: { speeds: { land: { value: 15 } } }
+    } };
+  let cost = 15;
+  const token = { actor, document: source, distanceTo: (target) => distance(source, target.document),
+    findMovementPath: (path) => ({ promise: Promise.resolve(path) }),
+    measureMovementPath: (path) => ({ cost: cost ?? distance(path[0], path.at(-1)) }) };
+  globalThis.canvas = { tokens: { controlled: [token], placeables: [token, enemy, { document: makeDocument(200, 100) }] },
+    grid: {
+      distance: 5,
+      units: "ft",
+      getAdjacentOffsets: ({ i, j }) => [-1, 0, 1].flatMap((dy) => [-1, 0, 1]
+        .filter((dx) => dx || dy).map((dx) => ({ i: i + dy, j: j + dx }))),
+      getCenterPoint: ({ i, j }) => ({ x: j * 100 + 50, y: i * 100 + 50 })
+    } };
+  globalThis.game = { user: { targets: new Set([enemy]) }, pf2e: { actions: { raiseAShield: async () => {
+    steps.push("raise");
+    actor.system.attributes.shield.raised = true;
+  } } } };
+  globalThis.ui = { notifications: { warn: (warning) => warnings.push(warning) } };
+  let form = null;
+  let prompt;
+  globalThis.foundry = { applications: { api: { DialogV2: { input: async ({ content }) => {
+    steps.push("choose");
+    prompt = new JSDOM(content).window.document;
+    return form;
+  } } } } };
+
+  game.user.targets.add({ actor: {} });
+  assert.equal(await openDefensiveAdvance(), null);
+  assert.match(warnings.at(-1), /target one enemy/);
+  game.user.targets = new Set([enemy]);
+  cost = 16;
+  assert.equal(await openDefensiveAdvance({ mapIncreases: 0 }), null);
+  assert.match(warnings.at(-1), /one move/);
+  assert.deepEqual(steps, []);
+
+  cost = 15;
+  assert.equal(await openDefensiveAdvance(), null);
+  assert.deepEqual(steps, ["choose"]);
+  assert.equal(actor.system.attributes.shield.raised, false);
+  assert.equal(source.x, 0);
+  assert.equal(prompt.querySelector('[name="weapon"]'), null);
+  assert.deepEqual([...prompt.querySelectorAll("p")].map((paragraph) => paragraph.textContent),
+    ["Target Skeleton <Guard>", "Current distance 15 ft"]);
+  assert.deepEqual([...prompt.querySelectorAll('[name="mapIncreases"] option')].map((option) => option.value), ["0", "1", "2"]);
+
+  form = { mapIncreases: "1" };
+  steps.length = 0;
+  assert.equal((await openDefensiveAdvance()).degreeOfSuccess, 2);
+  assert.deepEqual(steps, ["choose", "raise", "move", "Spear", "damage"]);
+  assert.equal(selectedMap, 1);
+  assert.equal(source.x, 200);
+  assert.notEqual(source.y, 100);
+
+  actor.system.actions.push(mace);
+  degree = 3;
+  form = { weapon: "1", mapIncreases: "2" };
+  steps.length = 0;
+  await openDefensiveAdvance();
+  assert.deepEqual(steps, ["choose", "Mace", "critical"]);
+  assert.equal(selectedMap, 2);
+  assert.equal(prompt.querySelector('[name="weapon"]').options.length, 2);
+  assert.equal(prompt.querySelector("p:last-of-type").textContent, "Current distance 5 ft");
+
+  degree = 1;
+  steps.length = 0;
+  await openDefensiveAdvance({ mapIncreases: 0 });
+  assert.deepEqual(steps, ["choose", "Mace"]);
+  assert.equal(selectedMap, 0);
+  assert.equal(prompt.querySelector('[name="mapIncreases"]'), null);
+
+  actor.system.actions = [spear];
+  spear.item.reach = 10;
+  Object.assign(source, { x: 0, y: 100 });
+  cost = null;
+  steps.length = 0;
+  await openDefensiveAdvance({ mapIncreases: 0 });
+  assert.deepEqual(steps, ["move", "Spear"]);
+  assert.equal(source.x, 100);
+  assert.equal(token.distanceTo(enemy), 10);
+
+  steps.length = 0;
+  await openDefensiveAdvance({ mapIncreases: 0 });
+  assert.deepEqual(steps, ["Spear"]);
 });
 
 test("compiled Macro pack provides the module hotbar macros", async () => {

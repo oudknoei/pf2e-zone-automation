@@ -1,6 +1,7 @@
 import { openZoneBuilder } from "./builder.js";
 import { zoneRuntimeEntrypoint } from "./runtime.js";
 import { openShieldingTaunt, requestShieldingTaunt } from "./shielding-taunt.js";
+import { openDefensiveAdvance } from "./defensive-advance.js";
 import { registerZoneSocket } from "./transport.js";
 import { installZoneOutlines } from "./zone-outline.js";
 import { promptSetHeroPoints, setHeroPoints } from "./hero-points.js";
@@ -41,6 +42,7 @@ Hooks.once("init", () => {
     openBuilder: openZoneBuilder,
     openShieldingTaunt,
     requestShieldingTaunt,
+    openDefensiveAdvance,
     handleRegionEvent: zoneRuntimeEntrypoint,
     setHeroPoints,
     promptSetHeroPoints,

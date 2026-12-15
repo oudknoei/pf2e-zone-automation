@@ -1,0 +1,14 @@
+{
+  "name": "Defensive Advance",
+  "type": "script",
+  "scope": "global",
+  "command": "const zoneModule = game.modules.get(\"pf2e-zone-automation\");\n\nif (!zoneModule?.active || !zoneModule.api?.openDefensiveAdvance) {\n  ui.notifications.error(\"Enable PF2e Zone Automation first.\");\n} else {\n  await zoneModule.api.openDefensiveAdvance();\n}\n",
+  "author": null,
+  "img": "icons/skills/melee/sword-shield-stylized-white.webp",
+  "folder": null,
+  "sort": 9,
+  "ownership": { "default": 2 },
+  "flags": {},
+  "_id": "pzaDefAdvance001",
+  "_key": "!macros!pzaDefAdvance001"
+}
