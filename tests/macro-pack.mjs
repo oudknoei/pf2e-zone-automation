@@ -404,12 +404,14 @@ test("Defensive Advance validates a one-move path, prompts for MAP and ambiguous
       callback(null, null, { flags: { pf2e: { context } } });
       return { degreeOfSuccess: degree };
     } })),
-    damage: async (params) => {
+    damage: async ({ event, ...params }) => {
       assert.deepEqual(params, { target: enemy, checkContext: context, mapIncreases: selectedMap });
+      assert.equal(event.shiftKey, true);
       steps.push("damage");
     },
-    critical: async (params) => {
+    critical: async ({ event, ...params }) => {
       assert.deepEqual(params, { target: enemy, checkContext: context, mapIncreases: selectedMap });
+      assert.equal(event.shiftKey, false);
       steps.push("critical");
     }
   });
@@ -432,7 +434,8 @@ test("Defensive Advance validates a one-move path, prompts for MAP and ambiguous
         .filter((dx) => dx || dy).map((dx) => ({ i: i + dy, j: j + dx }))),
       getCenterPoint: ({ i, j }) => ({ x: j * 100 + 50, y: i * 100 + 50 })
     } };
-  globalThis.game = { user: { targets: new Set([enemy]) }, pf2e: { actions: { raiseAShield: async () => {
+  globalThis.MouseEvent = new JSDOM().window.MouseEvent;
+  globalThis.game = { user: { targets: new Set([enemy]), settings: { showDamageDialogs: true } }, pf2e: { actions: { raiseAShield: async () => {
     steps.push("raise");
     actor.system.attributes.shield.raised = true;
   } } } };
@@ -460,6 +463,7 @@ test("Defensive Advance validates a one-move path, prompts for MAP and ambiguous
   assert.equal(actor.system.attributes.shield.raised, false);
   assert.equal(source.x, 0);
   assert.equal(prompt.querySelector('[name="weapon"]'), null);
+  assert.equal(prompt.querySelector('label[for="pza-advance-map"]').textContent, "MAP");
   assert.deepEqual([...prompt.querySelectorAll("p")].map((paragraph) => paragraph.textContent),
     ["Target Skeleton <Guard>", "Current distance 15 ft"]);
   assert.deepEqual([...prompt.querySelectorAll('[name="mapIncreases"] option')].map((option) => option.value), ["0", "1", "2"]);
@@ -474,6 +478,7 @@ test("Defensive Advance validates a one-move path, prompts for MAP and ambiguous
 
   actor.system.actions.push(mace);
   degree = 3;
+  game.user.settings.showDamageDialogs = false;
   form = { weapon: "1", mapIncreases: "2" };
   steps.length = 0;
   await openDefensiveAdvance();

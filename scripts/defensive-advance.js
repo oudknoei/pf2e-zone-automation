@@ -25,7 +25,7 @@ async function chooseAttack(strikes, mapIncreases, token, target) {
       `<option value="${index}">${escapeHtml(strike.label)}</option>`).join("")}</select></div>`
     : "";
   const mapField = mapIncreases === undefined ? `<div class="form-group">
-    <label for="pza-advance-map">Multiple Attack Penalty</label>
+    <label for="pza-advance-map">MAP</label>
     <select id="pza-advance-map" name="mapIncreases">
       <option value="0">First attack (no MAP)</option>
       <option value="1">Second attack</option>
@@ -205,8 +205,12 @@ export async function openDefensiveAdvance({ mapIncreases: requestedMap } = {}) 
       options: ["action:defensive-advance"],
       callback: (_roll, _outcome, message) => { checkContext = message?.flags?.pf2e?.context; }
     });
-    if (roll?.degreeOfSuccess === 3) await strike.critical({ target, checkContext, mapIncreases });
-    if (roll?.degreeOfSuccess === 2) await strike.damage({ target, checkContext, mapIncreases });
+    if (roll?.degreeOfSuccess === 2 || roll?.degreeOfSuccess === 3) {
+      // PF2e's damage methods use Shift to toggle the user's damage-dialog setting.
+      const event = new MouseEvent("click", { shiftKey: Boolean(game.user.settings?.showDamageDialogs) });
+      const method = roll.degreeOfSuccess === 3 ? "critical" : "damage";
+      await strike[method]({ target, checkContext, mapIncreases, event });
+    }
     return roll;
   } catch (error) {
     ui.notifications.warn(error.message);
