@@ -178,11 +178,12 @@ To use an example, open its JSON file, copy its contents, select a source token,
 
 ## Included Macros
 
-The **PF2e Zone Macros** compendium contains these hotbar-ready Script Macros. They default to **Observer** ownership for players, and their commands call the module API so the underlying logic updates with the module.
+The **PF2e Zone Macros** compendium contains these hotbar-ready Script Macros. Player-accessible macros default to **Observer** ownership. Macros that call the module API pick up changes when the module updates.
 
 | Macro | What it does |
 | --- | --- |
 | **Open PF2e Zone Builder** | Opens the zone builder for the one controlled source token. |
+| **Configure Role Permissions** | Opens Foundry's role permissions dialog for the Gamemaster role. |
 | **Shielding Taunt** | For a Guardian with Shielding Taunt and a wielded shield, raises the shield, applies PF2e's auditory Taunt effect to one targeted creature, and replaces that Guardian's prior Taunt. |
 | **Set Hero Points** | Give, spend, or set an exact total, with current and resulting totals shown before applying. Players see only characters they own; GMs see all player characters. Create reminders whispered only to their creator. |
 | **Recognize Spell** | Select one PC or NPC token as GM. The card whispers trained skill totals from one secret d20, DCs for spell ranks 1–10, and the automatic-success rule for common spells. Listed NPC skills with no explicit rank count as trained. Switch between **Common**, **Uncommon** (+2 DC), and **Rare** (+5 DC) to adjust the DC list. On a critical success, drag the linked effect onto the character before resolving the spell and remove it afterward. |

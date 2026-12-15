@@ -1,0 +1,14 @@
+{
+  "name": "Configure Role Permissions",
+  "type": "script",
+  "scope": "global",
+  "command": "if (!game.user.isGM || game.user.role !== CONST.USER_ROLES.GAMEMASTER) {\n    ui.notifications.warn(\"GM access required.\");\n    return;\n}\n\nnew foundry.applications.apps.PermissionConfig().render(true);\n",
+  "author": null,
+  "img": "icons/sundries/misc/lock-steel-blue.webp",
+  "folder": null,
+  "sort": 8,
+  "ownership": { "default": 0 },
+  "flags": {},
+  "_id": "pzaUserPerms0001",
+  "_key": "!macros!pzaUserPerms0001"
+}

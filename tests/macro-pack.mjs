@@ -61,6 +61,11 @@ const expectedMacros = new Map([
     name: "Do I know something?",
     image: "modules/pf2e-zone-automation/assets/macros/do-i-know-something.png",
     api: "doIKnowSomething"
+  }],
+  ["pzaUserPerms0001", {
+    name: "Configure Role Permissions",
+    image: "icons/sundries/misc/lock-steel-blue.webp",
+    ownership: 0
   }]
 ]);
 
@@ -393,9 +398,26 @@ test("compiled Macro pack provides the module hotbar macros", async () => {
       assert.equal(macro.type, "script");
       assert.equal(macro.ownership.default, expected.ownership ?? 2);
       assert.equal(macro.img, expected.image);
-      assert.match(macro.command, /game\.modules\.get\("pf2e-zone-automation"\)/);
-      assert.match(macro.command, new RegExp(`await zoneModule\\.api\\.${expected.api}\\(\\)`));
+      if (expected.api) {
+        assert.match(macro.command, /game\.modules\.get\("pf2e-zone-automation"\)/);
+        assert.match(macro.command, new RegExp(`await zoneModule\\.api\\.${expected.api}\\(\\)`));
+      }
     }
+
+    const permissionMacro = records.find(({ name }) => name === "Configure Role Permissions");
+    const runPermissionMacro = new Function("game", "ui", "foundry", "CONST", permissionMacro.command);
+    const roles = { PLAYER: 1, TRUSTED: 2, ASSISTANT: 3, GAMEMASTER: 4 };
+    const warnings = [];
+    const renders = [];
+    const mockUi = { notifications: { warn: (message) => warnings.push(message) } };
+    const permissionApp = { applications: { apps: { PermissionConfig: class {
+      render(force) { renders.push(force); }
+    } } } };
+    for (const role of [roles.PLAYER, roles.TRUSTED, roles.ASSISTANT, roles.GAMEMASTER]) {
+      runPermissionMacro({ user: { role, isGM: role >= roles.ASSISTANT } }, mockUi, permissionApp, { USER_ROLES: roles });
+    }
+    assert.deepEqual(warnings, Array(3).fill("GM access required."));
+    assert.deepEqual(renders, [true]);
 
     for (const { image } of expectedMacros.values()) {
       if (!image.startsWith("modules/pf2e-zone-automation/")) continue;
